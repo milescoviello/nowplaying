@@ -2,9 +2,14 @@
 
 Kuma has no unauthenticated status API unless a status page is published, and
 /metrics needs an API key. Rather than store another credential, this reads
-kuma.db read-only over the existing passwordless SSH to the Proxmox node:
+kuma.db read-only over existing passwordless SSH to the Proxmox node that runs
+Kuma in an LXC container:
 
-    laptop -> ssh root@pveA4 -> pct exec 124 -> sqlite3 (read-only)
+    this machine -> ssh <node> -> pct exec <ctid> -> sqlite3 (read-only)
+
+The node and container come from NOWPLAYING_PVE_HOST and NOWPLAYING_KUMA_CTID,
+in the environment or in ~/.config/nowplaying/fleet.env (KEY=value lines).
+Without them the readout says it is not configured.
 
 Polled infrequently and cached -- fleet health doesn't change second to second.
 """
@@ -15,12 +20,28 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 
-# Site-specific; override via environment rather than editing this file.
-PVE_HOST = os.environ.get("NOWPLAYING_PVE_HOST", "root@192.168.1.9")
-CTID = os.environ.get("NOWPLAYING_KUMA_CTID", "124")
-DB = os.environ.get("NOWPLAYING_KUMA_DB",
-                    "file:/opt/uptime-kuma/data/kuma.db?mode=ro")
-POLL_INTERVAL = float(os.environ.get("NOWPLAYING_FLEET_POLL", "120"))
+from . import config
+
+
+def _file_settings() -> dict[str, str]:
+    """KEY=value lines from ~/.config/nowplaying/fleet.env, if it exists."""
+    try:
+        text = (config.config_dir() / "fleet.env").read_text()
+    except OSError:
+        return {}
+    lines = (line for line in text.splitlines() if "=" in line and not line.startswith("#"))
+    return {k.strip(): v.strip() for k, v in (line.split("=", 1) for line in lines)}
+
+
+def _setting(name: str, default: str = "") -> str:
+    return os.environ.get(name) or _file_settings().get(name, default)
+
+
+# Site-specific: set in the environment or in fleet.env, never in this file.
+PVE_HOST = _setting("NOWPLAYING_PVE_HOST")
+CTID = _setting("NOWPLAYING_KUMA_CTID")
+DB = _setting("NOWPLAYING_KUMA_DB", "file:/opt/uptime-kuma/data/kuma.db?mode=ro")
+POLL_INTERVAL = float(_setting("NOWPLAYING_FLEET_POLL", "120"))
 TIMEOUT = 20
 
 # One round trip: counts by status, then the names of anything down.
@@ -80,6 +101,10 @@ def poll(force: bool = False) -> Fleet:
     global _cache
     now = time.time()
     if _cache and not force and (now - _cache.checked_at) < POLL_INTERVAL:
+        return _cache
+
+    if not (PVE_HOST and CTID):
+        _cache = Fleet(checked_at=now, error="homelab not configured (fleet.env)")
         return _cache
 
     remote = f'pct exec {CTID} -- sqlite3 -separator "\t" "{DB}" "{_SQL}"'
