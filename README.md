@@ -317,3 +317,5 @@ nowplaying/
 plasmoid/             the Plasma 6 applet (QML)
 check.sh              compile check and a scan for private addresses
 ```
+
+More projects: [milescoviello.com](https://milescoviello.com)
