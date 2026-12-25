@@ -9,8 +9,9 @@ KDE Plasma 6 lyrics widget plus the daemon that feeds it. See [README.md](README
 
 ## Check before every push
 
-`./check.sh` (compile every module, parse the applet metadata, no private addresses or home paths) must pass. CI runs
-it on every PR. After a QML change, run `plasmawindowed org.kde.nowplaying` to see errors the panel hides.
+`./check.sh` (rustfmt, clippy with warnings as errors, tests, no private addresses or home paths) must
+pass. CI runs it on every PR. After a QML change, run `plasmawindowed org.kde.nowplaying` to see errors the panel
+hides.
 
 ## Rules
 
@@ -18,7 +19,8 @@ it on every PR. After a QML change, run `plasmawindowed org.kde.nowplaying` to s
 - Nothing captured leaves the machine except Shazam fingerprints for the fingerprinting sources.
 - The state file keys listed in the README are an interface: add keys, never rename or drop one.
 - The daemon owns every decision (idle takeover, source, timing); UIs only render the state.
-- Python 3.13 (shazamio-core does not run on 3.14).
+- One Rust binary. No unsafe code outside the dictionary's memory map.
+- `data/pinyin-*.txt` stay sorted by code point; lookups search them as they are.
 
 ## Code
 

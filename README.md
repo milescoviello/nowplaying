@@ -160,18 +160,19 @@ the daemon has seen it land.
 
 ## Install
 
-Requires **Python 3.13** (see Notes), KDE Plasma 6 and `playerctl`; `parec` or `pw-record` only for fingerprinting.
+Requires a Rust toolchain, KDE Plasma 6 and `playerctl`; `parec` only for fingerprinting and the visualizers, and
+Qt's `qml` program only for the overlay.
 
 ```bash
-git clone https://github.com/milescoviello/nowplaying ~/nowplaying && cd ~/nowplaying
-python3.13 -m venv .venv
-.venv/bin/pip install shazamio audioop-lts PyQt6 rich
+git clone https://github.com/milescoviello/nowplaying && cd nowplaying
+cargo build --release
+install -Dm755 target/release/nowplaying ~/.local/bin/nowplaying
 kpackagetool6 --type Plasma/Applet --install plasmoid   # the widget
-./bin/nowplaying daemon --source mpris
+nowplaying daemon --source mpris
 ```
 
-Add the widget to a panel or the desktop. For start at login, put a `.desktop` file running the same command in
-`~/.config/autostart/`.
+Add the widget to a panel or the desktop. For start at login, put a `.desktop` file running
+`nowplaying daemon --source mpris` in `~/.config/autostart/`.
 
 ### Optional: Plex metadata
 
@@ -184,17 +185,22 @@ PLEX_TOKEN=token
 
 Without it, album and artwork come from iTunes.
 
-### Optional: lyrics in Latin letters
+### Lyrics in Latin letters
+
+Lyrics in other scripts are shown transliterated (not translated): pinyin for Chinese, AnyAscii for the rest. Latin
+text inside a line is left as written, and the original is published as `lyrics_original` for the popup's
+character-set button. `NOWPLAYING_TRANSLITERATE=0` turns it off.
+
+Japanese needs a dictionary, because context picks a kanji's reading (250 MB, read from disk as needed); without it
+Japanese is left as is:
 
 ```bash
-.venv/bin/pip install anyascii pypinyin     # every script; pinyin for Chinese
-.venv/bin/pip install cutlet unidic-lite    # Japanese (~250 MB dictionary)
+mkdir -p ~/.local/share/nowplaying/unidic
+curl -L https://files.pythonhosted.org/packages/source/u/unidic-lite/unidic-lite-1.0.8.tar.gz |
+  tar xz --strip-components=3 -C ~/.local/share/nowplaying/unidic unidic-lite-1.0.8/unidic_lite/dicdir
 ```
 
-Lyrics in other scripts are then shown transliterated (not translated). Latin text inside a line is left as written,
-and the original is published as `lyrics_original` for the popup's character-set button. Japanese needs a dictionary
-because context picks a kanji's reading; without `cutlet` Japanese is left as is. `NOWPLAYING_TRANSLITERATE=0` turns
-it off.
+`NOWPLAYING_UNIDIC` names another folder.
 
 ### Optional: homelab health
 
@@ -241,7 +247,7 @@ being replaced by one that listens.
 ## Fingerprinting
 
 The `auto`, `loopback` and `mic` sources identify audio no player describes (a game, a stream, a phone across the
-room) through Shazam, and recover the **playback position** as well as the track. `shazamio-core` fingerprints a 10 s
+room) through Shazam, and recover the **playback position** as well as the track. The fingerprint covers a 10 s
 window from the middle of the clip and Shazam reports `offset`, where that window starts in the track, so for a clip
 of length `L`:
 
@@ -255,10 +261,6 @@ measurement more than 3 s off the running clock needs a second one to confirm it
 track.
 
 ## Notes
-
-**Python 3.13, not 3.14.** There is no `shazamio-core` wheel for 3.14; pip builds the Rust core, which compiles and
-then segfaults on import (its PyO3 predates the 3.14 C API). `pydub` imports `audioop`, removed in 3.13 by PEP 594,
-hence `audioop-lts`.
 
 **QML cannot read local files over `XMLHttpRequest`** unless the session exports `QML_XHR_ALLOW_FILE_READ=1`, so the
 applet reads the state file through a `Plasma5Support` executable poll. A `?t=` cache-buster on a `file://` URL
@@ -292,30 +294,31 @@ The daemon writes its state atomically to `~/.cache/nowplaying/state.json` on ev
 **Position is an anchor, not a ticking number.** The daemon writes `(anchor_wall, anchor_pos)` and each reader
 interpolates, which keeps the file quiet and lets every UI animate at its own frame rate:
 
-```python
-position = anchor_pos + (time.time() - anchor_wall) if playing else anchor_pos
+```
+position = playing ? anchor_pos + (now - anchor_wall) : anchor_pos
 ```
 
 ## Layout
 
 ```
-bin/nowplaying        launcher (uses .venv)
-nowplaying/
-  mpris.py            playerctl source and title cleanup
-  enrich.py           Plex / iTunes metadata and artwork
-  lyrics.py           LRCLIB client, LRC parser, disk cache, own files
-  editor.py           own lyrics in $EDITOR, and the TUI's sync
-  translit.py         other scripts in Latin letters (optional)
-  fleet.py            Uptime Kuma health via ssh and sqlite
-  daemon.py           detection loop, state file, unix socket
-  state.py            shared state, anchor-based position
-  audio.py            capture and RMS (fingerprinting)
-  spectrum.py         the visualizers' listener and bar maths
-  visualizer.py       bars streamed to the desktop widget
-  recognizer.py       Shazam wrapper and offset maths
-  tui.py, overlay.py  optional UIs
+src/
+  main.rs             command line
+  daemon/             detection loop, timing, loading, unix socket
+  state.rs            shared state, anchor-based position
+  mpris.rs            playerctl source and title cleanup
+  enrich.rs           Plex / iTunes metadata and artwork
+  lyrics.rs, lrclib.rs, own.rs     LRC parser, LRCLIB client and cache, own files
+  editor.rs, draft.rs              own lyrics in $EDITOR, and the terminal view's sync
+  translit/           other scripts in Latin letters: pinyin, MeCab dictionary reader, romaji
+  fleet.rs            Uptime Kuma health via ssh and sqlite
+  audio.rs            capture and loudness (fingerprinting)
+  fingerprint.rs, recognizer.rs    Shazam signatures, lookups and offset maths
+  spectrum.rs, visualizer.rs       the visualizers' listener, bar maths and feed
+  tui/, overlay.rs    optional UIs
+overlay/              the overlay's window (QML)
 plasmoid/             the Plasma 6 applet (QML)
-check.sh              compile check and a scan for private addresses
+data/                 pinyin tables and third-party licences
+check.sh              format, lints, tests and a scan for private addresses
 ```
 
 More projects: [milescoviello.com](https://milescoviello.com)
