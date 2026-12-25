@@ -6,7 +6,7 @@ pragma ComponentBehavior: Bound
  * desktop.
  *
  * QML can't capture audio, so the daemon listens on our behalf and streams
- * the bars' heights over localhost (nowplaying/visualizer.py): one line a
+ * the bars' heights over localhost (src/visualizer.rs): one line a
  * frame, each bar and then each cap a character from "0" up. Each answer
  * runs a couple of seconds and is asked for again, which also keeps the
  * daemon listening; hang up and it stops a few seconds later.
